@@ -202,6 +202,27 @@ describe("Automations tools", () => {
     expect(body.branchSummary.note).toContain("ran to completion first");
   });
 
+  it("says so when a run reads as skipped but a leg did real work", async () => {
+    mockGet.mockResolvedValueOnce({
+      data: {
+        status: "success",
+        data: {
+          status: "skipped",
+          steps: [
+            { stepId: "c", stepType: "condition", status: "completed", outputs: { branch: "true" } },
+            { stepId: "yes", stepType: "notify", status: "completed" },
+            { stepId: "f", stepType: "filter", status: "skipped", branch: "false" },
+          ],
+        },
+      },
+    });
+    const cb = getToolCallback(server, "get_automation_run");
+    const result = await cb({ automationId: "auto1", runId: "run1" });
+    const body = JSON.parse(result.content[0].text);
+    expect(body.branchSummary.note).toContain('marked "skipped"');
+    expect(body.branchSummary.note).toContain("ran to completion first");
+  });
+
   it("describe_automation_graph explains a legacy automation instead of failing on it", async () => {
     // A pre-graph row keeps its `action` block and has no steps[]; not present in the test
     // workspace, so pinned here.

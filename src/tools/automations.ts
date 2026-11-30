@@ -372,9 +372,9 @@ async function refuseStaleConfirmations(
  *
  * The raw response is accurate but reads wrongly on a branched automation. A step whose
  * branch was not taken is persisted COMPLETED carrying only a `branchSkipped` marker, and
- * a filter that stops ONE leg ends the whole run as "killed" even when the other leg did
- * its work — so both the per-step status and the run status overstate or understate what
- * happened. This pulls out the three things a caller actually asked.
+ * a filter that stops ONE leg ends the whole run as "skipped" (older runs: "killed") even
+ * when the other leg did its work — so both the per-step status and the run status
+ * overstate or understate what happened. This pulls out the three things a caller actually asked.
  */
 function summariseBranching(data: unknown): Record<string, unknown> | undefined {
   const run = data as {
@@ -412,9 +412,9 @@ function summariseBranching(data: unknown): Record<string, unknown> | undefined 
   };
   if (run.stoppedAt?.stepId) summary.stoppedAt = run.stoppedAt;
   // The one reading that is actively misleading, so it gets said in words.
-  if (run.status === "killed" && ran.length) {
+  if ((run.status === "skipped" || run.status === "killed") && ran.length) {
     summary.note =
-      `The run is marked "killed" because a filter stopped one path, but ${ran.length} step(s) ran to completion first — ` +
+      `The run is marked "${run.status}" because a filter stopped one path, but ${ran.length} step(s) ran to completion first — ` +
       `a stopped leg ends the whole run's status, not its work.`;
   }
   return summary;
@@ -559,9 +559,12 @@ export function register(server: McpServer, client?: AxiosInstance, options: Reg
       page: z.number().int().min(0).optional().describe("0-based page index"),
       pageSize: z.number().int().min(1).max(100).optional().describe("Results per page"),
       status: z
-        .enum(["pending", "running", "completed", "failed", "killed"])
+        .enum(["pending", "running", "completed", "failed", "killed", "skipped"])
         .optional()
-        .describe("Filter runs by status"),
+        .describe(
+          "Filter runs by status. \"skipped\" means a filter did not match, so the run did not go on; it is not a failure. " +
+            "Runs from before the skipped status existed record a filter miss as \"killed\"."
+        ),
     },
     {
       title: "Get Automation Runs",
@@ -917,8 +920,9 @@ export function register(server: McpServer, client?: AxiosInstance, options: Reg
     "get_automation_run",
     "Get one automation run in full: every step, in dependency order, with what it produced and why it stopped. " +
       "Use this after test_automation or to explain a run that went the wrong way. On a branched automation the " +
-      "run's overall status is not the whole story — a filter that stops one leg marks the entire run \"killed\" " +
-      "even when the other leg finished its work — so read the per-step summary this returns, not just the status.",
+      "run's overall status is not the whole story — a filter that stops one leg marks the entire run \"skipped\" " +
+      "(\"killed\" on older runs) even when the other leg finished its work — so read the per-step summary this returns, " +
+      "not just the status.",
     {
       automationId: z.string().min(1).describe("Unique identifier of the automation"),
       runId: z.string().min(1).describe("Run id, from get_automation_runs or test_automation"),
