@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.4.1 (2026-11-30)
+
+- Maintenance release
+
 ## v2.4.0 (2026-11-22)
 
 - feat(automations): check graphs on the Zoom Phone call recorded trigger

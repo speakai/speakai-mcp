@@ -9981,8 +9981,8 @@ function summariseBranching(data) {
     stepsSkippedBecauseTheirBranchWasNotTaken: notTaken
   };
   if (run.stoppedAt?.stepId) summary.stoppedAt = run.stoppedAt;
-  if (run.status === "killed" && ran.length) {
-    summary.note = `The run is marked "killed" because a filter stopped one path, but ${ran.length} step(s) ran to completion first \u2014 a stopped leg ends the whole run's status, not its work.`;
+  if ((run.status === "skipped" || run.status === "killed") && ran.length) {
+    summary.note = `The run is marked "${run.status}" because a filter stopped one path, but ${ran.length} step(s) ran to completion first \u2014 a stopped leg ends the whole run's status, not its work.`;
   }
   return summary;
 }
@@ -10101,7 +10101,9 @@ function register12(server, client, options = {}) {
       automationId: import_zod14.z.string().min(1).describe("Unique identifier of the automation"),
       page: import_zod14.z.number().int().min(0).optional().describe("0-based page index"),
       pageSize: import_zod14.z.number().int().min(1).max(100).optional().describe("Results per page"),
-      status: import_zod14.z.enum(["pending", "running", "completed", "failed", "killed"]).optional().describe("Filter runs by status")
+      status: import_zod14.z.enum(["pending", "running", "completed", "failed", "killed", "skipped"]).optional().describe(
+        'Filter runs by status. "skipped" means a filter did not match, so the run did not go on; it is not a failure. Runs from before the skipped status existed record a filter miss as "killed".'
+      )
     },
     {
       title: "Get Automation Runs",
@@ -10389,7 +10391,7 @@ ${text}` : text }]
   registerSpeakTool(
     server,
     "get_automation_run",
-    `Get one automation run in full: every step, in dependency order, with what it produced and why it stopped. Use this after test_automation or to explain a run that went the wrong way. On a branched automation the run's overall status is not the whole story \u2014 a filter that stops one leg marks the entire run "killed" even when the other leg finished its work \u2014 so read the per-step summary this returns, not just the status.`,
+    `Get one automation run in full: every step, in dependency order, with what it produced and why it stopped. Use this after test_automation or to explain a run that went the wrong way. On a branched automation the run's overall status is not the whole story \u2014 a filter that stops one leg marks the entire run "skipped" ("killed" on older runs) even when the other leg finished its work \u2014 so read the per-step summary this returns, not just the status.`,
     {
       automationId: import_zod14.z.string().min(1).describe("Unique identifier of the automation"),
       runId: import_zod14.z.string().min(1).describe("Run id, from get_automation_runs or test_automation")
