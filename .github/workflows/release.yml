@@ -136,6 +136,14 @@ jobs:
           fi
           echo "Tag $NEW_VERSION is available."
 
+      # npm trusted publishing (OIDC) needs npm 11.5.1 or later; Node 22 ships npm 10.
+      # Upgraded here, before anything is tagged or pushed, so a failure leaves no orphan tag.
+      - name: Upgrade npm for trusted publishing
+        if: steps.bump.outputs.should_release == 'true'
+        run: |
+          npm install -g "npm@^11.5.1"
+          npm --version
+
       - name: Commit and tag release
         if: steps.bump.outputs.should_release == 'true'
         run: |
@@ -148,11 +156,11 @@ jobs:
           # so no orphan tag blocks later releases; the queued run for that merge releases both.
           git push --atomic origin HEAD:main "refs/tags/${{ steps.bump.outputs.new_version }}"
 
+      # Trusted publishing: npm swaps the job's GitHub OIDC token for a short-lived
+      # publish token and adds provenance. No stored npm token is used.
       - name: Publish to npm
         if: steps.bump.outputs.should_release == 'true'
         run: npm publish --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Install mcp-publisher
         if: steps.bump.outputs.should_release == 'true'
