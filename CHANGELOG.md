@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.4.2 (2026-12-08)
+
+- fix(ci): publish to npm with trusted publishing (#201)
+
 ## v2.4.1 (2026-11-30)
 
 - Maintenance release
