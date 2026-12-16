@@ -16,6 +16,8 @@ export interface RegisterOptions {
   voiceTestRunDetails?: boolean;
   /** Register the file list card (MCP Apps resource ui://speak/media-list) and show it for list_media and search_media. Off by default. */
   cards?: boolean;
+  /** Advertise the deepest input schemas as shallow objects and leave out the generic output schema, to keep the tool list within directory size and nesting limits. Every call is still validated against the full schema. The hosted server sets it. */
+  compactSchemas?: boolean;
   /** Receives one usage event per tool call. Events never carry tool arguments, results or user text. Off when not set. */
   onToolCall?: (event: ToolCallEvent) => void;
 }

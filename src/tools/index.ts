@@ -27,7 +27,7 @@ import * as billing from "./billing.js";
 import * as feedback from "./feedback.js";
 import { instrumentSpeakClient } from "../client.js";
 import { registerMediaListCard } from "../ui/media-list/index.js";
-import { setToolCallListener } from "./_helpers.js";
+import { setCompactSchemas, setToolCallListener } from "./_helpers.js";
 
 export interface ToolCallEvent {
   event: "mcp.tool.call";
@@ -47,6 +47,7 @@ export interface RegisterOptions {
   voiceTestRunDetails?: boolean;
   onToolCall?: (event: ToolCallEvent) => void;
   cards?: boolean;
+  compactSchemas?: boolean;
 }
 
 /**
@@ -109,6 +110,9 @@ const modules: ToolModule[] = [
  *                  never arguments or results). Nothing is logged when it is not set.
  *                  Set cards to register the file list card (ui://speak/media-list) and show it for
  *                  list_media and search_media in chat apps that support MCP Apps.
+ *                  Set compactSchemas to keep the tool list small for directory listings: the deepest input
+ *                  schemas are advertised as shallow objects (the full schema still validates each call)
+ *                  and the generic output schema is left out. The hosted server sets it.
  */
 export function registerAllTools(
   server: McpServer,
@@ -117,6 +121,7 @@ export function registerAllTools(
 ): void {
   if (client) instrumentSpeakClient(client);
   if (options.onToolCall) setToolCallListener(server, options.onToolCall);
+  if (options.compactSchemas) setCompactSchemas(server);
   for (const mod of modules) {
     mod.register(server, client, options);
   }
