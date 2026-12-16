@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.4.5 (2026-12-16)
+
+- fix(tools): state the meeting assistant's chat notice and that voice agents never place calls (#205)
+
 ## v2.4.4 (2026-12-16)
 
 - fix(hosted): compact tool schemas to fit directory size limits (#204)

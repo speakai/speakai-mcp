@@ -8271,7 +8271,7 @@ function register8(server, client) {
   registerSpeakTool(
     server,
     "schedule_meeting_event",
-    "Schedule the Speak AI meeting assistant to join and record an online meeting (Zoom, Google Meet, Microsoft Teams, or Webex). The assistant joins as a participant other attendees can see, at meetingDate or right away when meetingDate is omitted.",
+    "Schedule the Speak AI meeting assistant to join and record an online meeting (Zoom, Google Meet, Microsoft Teams, or Webex). The assistant joins as a participant other attendees can see, at meetingDate or right away when meetingDate is omitted. When it joins, it posts a message in the meeting chat telling everyone that Speak AI's Meeting Assistant is there to record (or the company's own consent message). It does not speak on the call.",
     {
       title: import_zod9.z.string().min(1).describe("Display title for the event"),
       meetingURL: import_zod9.z.string().min(1).describe("URL of the meeting to join"),
@@ -13206,7 +13206,7 @@ function register19(server, client, options = {}) {
   registerSpeakTool(
     server,
     "create_voice_agent",
-    "Create a voice agent. Requires the OWNER or ADMIN role. name, personality, instructions, and voice (provider + voiceId) are required; everything else can be set now or later with update_voice_agent. Call list_voice_avatars or list_voices first to get valid ids.",
+    "Create a voice agent. Requires the OWNER or ADMIN role. name, personality, instructions, and voice (provider + voiceId) are required; everything else can be set now or later with update_voice_agent. Call list_voice_avatars or list_voices first to get valid ids. Voice agents never place calls: they only answer people who call the agent's number or open its link.",
     voiceInputSchema,
     {
       title: "Create Voice Agent",
@@ -13330,7 +13330,7 @@ function register19(server, client, options = {}) {
   registerSpeakTool(
     server,
     "create_voice_agent_from_prompt",
-    "Create a new voice agent from a plain-English description, via an LLM call. Requires the OWNER or ADMIN role. Saves a draft agent, then generates and saves its name, personality, instructions, chat settings, and default voice, speech-to-text, and LLM settings. Does not assign a phone number. The response includes the new agentId plus either the generated agent, or needsFollowUp: true with a followUpQuestion when the prompt is too vague. In that case the draft agent still exists with placeholder settings; call generate_voice_agent_config on that agentId with more detail.",
+    "Create a new voice agent from a plain-English description, via an LLM call. Requires the OWNER or ADMIN role. Saves a draft agent, then generates and saves its name, personality, instructions, chat settings, and default voice, speech-to-text, and LLM settings. Does not assign a phone number. Voice agents never place calls: they only answer people who call the agent's number or open its link. The response includes the new agentId plus either the generated agent, or needsFollowUp: true with a followUpQuestion when the prompt is too vague. In that case the draft agent still exists with placeholder settings; call generate_voice_agent_config on that agentId with more detail.",
     {
       prompt: import_zod21.z.string().min(1).describe('Plain-English description of the agent to build, e.g. "a friendly front desk agent for a software company that answers product questions and books demos".'),
       name: import_zod21.z.string().optional().describe("Initial name for the draft agent. Replaced by the generated name when generation succeeds; kept only if the response asks a follow-up question."),
