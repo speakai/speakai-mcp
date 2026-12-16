@@ -13,6 +13,21 @@ import {
 import type { ToolCallEvent } from "./index.js";
 
 const toolCallListeners = new WeakMap<object, (event: ToolCallEvent) => void>();
+const compactSchemaServers = new WeakSet<object>();
+
+/** Marks a server whose tool list must stay small (directory size and nesting limits). See RegisterOptions.compactSchemas. */
+export function setCompactSchemas(server: object): void {
+  compactSchemaServers.add(server);
+}
+
+/**
+ * What a tool advertises on a compact-schema server. `inputSchema` must keep every key of the full
+ * input schema (only looser types), because the full schema still validates each call.
+ */
+export interface CompactToolVariant {
+  inputSchema?: z.ZodRawShape;
+  description?: string;
+}
 
 export const passthroughOutputSchema = {
   data: z.unknown().describe("Response payload from the Speak AI API"),
@@ -98,15 +113,21 @@ export function registerSpeakTool<InputSchema extends z.ZodRawShape>(
   inputSchema: InputSchema,
   annotations: SpeakToolAnnotations,
   handler: (args: z.infer<z.ZodObject<InputSchema>>, ctx: ServerContext) => ToolResult | Promise<ToolResult>,
-  toolMeta?: Record<string, unknown>
+  toolMeta?: Record<string, unknown>,
+  compact?: CompactToolVariant
 ): RegisteredTool {
+  const fullInput = z.object(inputSchema);
+  const isCompact = compactSchemaServers.has(server);
+  const compactInput = isCompact && compact?.inputSchema ? z.object(compact.inputSchema) : undefined;
   return server.registerTool(
     name,
     {
       title: annotations.title,
-      description,
-      inputSchema: z.object(inputSchema),
-      outputSchema: z.object(passthroughOutputSchema),
+      description: isCompact && compact?.description ? compact.description : description,
+      // Typed as the full schema: on compact servers the handler below re-parses with it before running.
+      inputSchema: (compactInput ?? fullInput) as typeof fullInput,
+      // The passthrough output schema says nothing a client can use; compact servers leave it out.
+      ...(isCompact ? {} : { outputSchema: z.object(passthroughOutputSchema) }),
       annotations,
       ...(toolMeta ? { _meta: toolMeta } : {}),
     },
@@ -115,6 +136,18 @@ export function registerSpeakTool<InputSchema extends z.ZodRawShape>(
         const startedAt = performance.now();
         let result: ToolResult | undefined;
         try {
+          if (compactInput) {
+            // The advertised schema is looser, so the full schema still validates every call.
+            const parsed = fullInput.safeParse(args);
+            if (!parsed.success) {
+              result = {
+                content: [{ type: "text", text: `Error: invalid input. ${z.prettifyError(parsed.error)}` }],
+                isError: true,
+              };
+              return result;
+            }
+            args = parsed.data;
+          }
           result = normalizeToolResult(await handler(args, ctx), context);
           return result;
         } finally {

@@ -19,7 +19,7 @@ import {
   MAX_DASHBOARD_LABEL_GROUPS,
   PUBLIC_ID_PATTERN,
 } from "@speakai/shared";
-import { registerSpeakTool, fieldIdSchema, SHARED_DASHBOARD_CACHE_NOTE } from "./_helpers.js";
+import { registerSpeakTool, fieldIdSchema, SHARED_DASHBOARD_CACHE_NOTE, type CompactToolVariant } from "./_helpers.js";
 import { speakClient, formatAxiosError } from "../client.js";
 import {
   WIDGET_TYPES,
@@ -417,6 +417,98 @@ const specFields = {
     ),
 } as const;
 
+// Compact-schema servers (the hosted server) advertise the nested inputs below as plain objects to stay within
+// directory size and nesting limits. The full schemas above still validate every call; list_dashboard_widgets
+// returns the settings rules and schema as settingsGuide.
+const COMPACT_SETTINGS_NOTE =
+  " Viewer settings (the settings input): call list_dashboard_widgets first and follow its settingsGuide " +
+  "(rules and the full schema). Do not pass settings unless the user explicitly asks to change viewer settings.";
+
+const compactDashboardFields = {
+  sections: z
+    .array(z.record(z.string(), z.unknown()))
+    .max(12)
+    .optional()
+    .describe("Optional named widget groups (tabs): [{ id, title (max 24), icon, widgetIds }]. Widgets in no section form the Overview group."),
+  widgets: z
+    .array(z.record(z.string(), z.unknown()))
+    .max(24)
+    .optional()
+    .describe(
+      "Widgets in order (max 24): [{ type, id?, title?, config?, binding?, layout?: {x,y,w,h} }]. " +
+        "Call list_dashboard_widgets for types, config vocabulary and examples.",
+    ),
+  filters: z.record(z.string(), z.unknown()).optional().describe(FILTER_LIST_DESCRIPTION),
+  settings: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe("Viewer settings for the dashboard's share link. Follow settingsGuide from list_dashboard_widgets."),
+} as const;
+
+const CREATE_DASHBOARD_DESCRIPTION =
+  "Create an analytics dashboard. Only `title` is required — source defaults to the whole " +
+  "workspace and dateRange to last30days. Add widgets by listing their types (the MCP assigns ids and " +
+  "lays them out automatically), scope with source ({type:\"folders\",folderIds} | {type:\"team\"} | " +
+  "{type:\"workspace\"}) and dateRange ({preset}), and optionally group widgets into sections. " +
+  "Design guidance: lead with a narrative widget as the first widget; group sections by the QUESTION " +
+  "they answer, not by widget type; don't pad — every widget earns its place (aim for 4-16 widgets on " +
+  "a full build); if something can't be expressed by the widget catalog, put it in a narrative " +
+  "widget's focus instead of faking it. Call list_dashboard_widgets first for the widget catalog, " +
+  "config vocabulary, design rules, and full examples. " +
+  "Creating a dashboard does not share it publicly; only share_dashboard creates a public link. " +
+  "If settings.feedback.sheetWebhookUrl is set, each Feedback submission made on the shared dashboard " +
+  "is posted to that external Google Apps Script URL. " +
+  SHARED_DASHBOARD_CACHE_NOTE;
+
+const UPDATE_DASHBOARD_DESCRIPTION =
+  "Update a dashboard. Two modes. (1) Metadata-only: pass just icon/assignTo/filters/isDefault/settings, with no " +
+  "spec fields and no revision, except that saving settings.profiles also needs the `revision` from " +
+  "get_dashboard (a stale one returns a 409). (2) Spec update: pass the FULL spec — title, source, dateRange, " +
+  "sections, widgets — plus `revision`. Widgets and sections are REPLACED, not merged, so call " +
+  "get_dashboard first and resend everything you want to keep. `revision` is the optimistic-concurrency " +
+  "token from get_dashboard/list_dashboards: the server accepts the write only if it still matches, " +
+  "then increments it. A 409 conflict means another writer saved first — re-fetch with get_dashboard, " +
+  "rebuild your changes on the fresh spec, and retry with the new revision. " +
+  "If settings.feedback.sheetWebhookUrl is set, each Feedback submission made on the shared dashboard " +
+  "is posted to that external Google Apps Script URL. " +
+  SHARED_DASHBOARD_CACHE_NOTE;
+
+const createDashboardShape = {
+  title: z.string().min(1).max(60).describe("Dashboard name, max 60 chars (the only required field)"),
+  ...specFields,
+  ...metadataFields,
+};
+
+const updateDashboardShape = {
+  dashboardId: z.string().min(1).describe("Dashboard business id"),
+  title: z
+    .string()
+    .min(1)
+    .max(60)
+    .optional()
+    .describe("Dashboard name — required (with revision) when updating the spec"),
+  revision: z
+    .number()
+    .int()
+    .nonnegative()
+    .optional()
+    .describe(
+      "The revision loaded from get_dashboard. Required for spec updates and for saving settings.profiles; " +
+        "mismatch returns a 409 conflict.",
+    ),
+  ...specFields,
+  ...metadataFields,
+};
+
+const compactCreateDashboard: CompactToolVariant = {
+  inputSchema: { ...createDashboardShape, ...compactDashboardFields },
+  description: CREATE_DASHBOARD_DESCRIPTION + COMPACT_SETTINGS_NOTE,
+};
+const compactUpdateDashboard: CompactToolVariant = {
+  inputSchema: { ...updateDashboardShape, ...compactDashboardFields },
+  description: UPDATE_DASHBOARD_DESCRIPTION + COMPACT_SETTINGS_NOTE,
+};
+
 interface SpecFieldValues {
   title?: string;
   description?: string;
@@ -583,6 +675,10 @@ export function register(server: McpServer, client?: AxiosInstance): void {
           "share_dashboard returns a public token; chain it after the dashboard is built.",
         ],
         examples: DASHBOARD_EXAMPLES,
+        settingsGuide: {
+          rules: SETTINGS_RULES,
+          schema: z.toJSONSchema(dashboardSettingsSchema, { unrepresentable: "any" }),
+        },
       };
       return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
     }
@@ -590,26 +686,8 @@ export function register(server: McpServer, client?: AxiosInstance): void {
 
   registerSpeakTool(server,
     "create_dashboard",
-    "Create an analytics dashboard. Only `title` is required — source defaults to the whole " +
-      "workspace and dateRange to last30days. Add widgets by listing their types (the MCP assigns ids and " +
-      "lays them out automatically), scope with source ({type:\"folders\",folderIds} | {type:\"team\"} | " +
-      "{type:\"workspace\"}) and dateRange ({preset}), and optionally group widgets into sections. " +
-      "Design guidance: lead with a narrative widget as the first widget; group sections by the QUESTION " +
-      "they answer, not by widget type; don't pad — every widget earns its place (aim for 4-16 widgets on " +
-      "a full build); if something can't be expressed by the widget catalog, put it in a narrative " +
-      "widget's focus instead of faking it. Call list_dashboard_widgets first for the widget catalog, " +
-      "config vocabulary, design rules, and full examples. " +
-      "Creating a dashboard does not share it publicly; only share_dashboard creates a public link. " +
-      "If settings.feedback.sheetWebhookUrl is set, each Feedback submission made on the shared dashboard " +
-      "is posted to that external Google Apps Script URL. " +
-      SHARED_DASHBOARD_CACHE_NOTE +
-      " Viewer settings (the settings input): " +
-      SETTINGS_RULES,
-    {
-      title: z.string().min(1).max(60).describe("Dashboard name, max 60 chars (the only required field)"),
-      ...specFields,
-      ...metadataFields,
-    },
+    CREATE_DASHBOARD_DESCRIPTION + " Viewer settings (the settings input): " + SETTINGS_RULES,
+    createDashboardShape,
     {
       title: "Create Dashboard",
       readOnlyHint: false,
@@ -640,44 +718,15 @@ export function register(server: McpServer, client?: AxiosInstance): void {
           isError: true,
         };
       }
-    }
+    },
+    undefined,
+    compactCreateDashboard,
   );
 
   registerSpeakTool(server,
     "update_dashboard",
-    "Update a dashboard. Two modes. (1) Metadata-only: pass just icon/assignTo/filters/isDefault/settings, with no " +
-      "spec fields and no revision, except that saving settings.profiles also needs the `revision` from " +
-      "get_dashboard (a stale one returns a 409). (2) Spec update: pass the FULL spec — title, source, dateRange, " +
-      "sections, widgets — plus `revision`. Widgets and sections are REPLACED, not merged, so call " +
-      "get_dashboard first and resend everything you want to keep. `revision` is the optimistic-concurrency " +
-      "token from get_dashboard/list_dashboards: the server accepts the write only if it still matches, " +
-      "then increments it. A 409 conflict means another writer saved first — re-fetch with get_dashboard, " +
-      "rebuild your changes on the fresh spec, and retry with the new revision. " +
-      "If settings.feedback.sheetWebhookUrl is set, each Feedback submission made on the shared dashboard " +
-      "is posted to that external Google Apps Script URL. " +
-      SHARED_DASHBOARD_CACHE_NOTE +
-      " Viewer settings (the settings input): " +
-      SETTINGS_RULES,
-    {
-      dashboardId: z.string().min(1).describe("Dashboard business id"),
-      title: z
-        .string()
-        .min(1)
-        .max(60)
-        .optional()
-        .describe("Dashboard name — required (with revision) when updating the spec"),
-      revision: z
-        .number()
-        .int()
-        .nonnegative()
-        .optional()
-        .describe(
-          "The revision loaded from get_dashboard. Required for spec updates and for saving settings.profiles; " +
-            "mismatch returns a 409 conflict.",
-        ),
-      ...specFields,
-      ...metadataFields,
-    },
+    UPDATE_DASHBOARD_DESCRIPTION + " Viewer settings (the settings input): " + SETTINGS_RULES,
+    updateDashboardShape,
     {
       title: "Update Dashboard",
       readOnlyHint: false,
@@ -740,7 +789,9 @@ export function register(server: McpServer, client?: AxiosInstance): void {
           isError: true,
         };
       }
-    }
+    },
+    undefined,
+    compactUpdateDashboard,
   );
 
   registerSpeakTool(server,

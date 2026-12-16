@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { AxiosInstance } from "axios";
 import { z } from "zod";
-import { registerSpeakTool } from "./_helpers.js";
+import { registerSpeakTool, type CompactToolVariant } from "./_helpers.js";
 import type { RegisterOptions } from "./index.js";
 import { speakClient, formatAxiosError } from "../client.js";
 
@@ -32,6 +32,33 @@ const scenarioSchema = z.object({
   isEnabled: z.boolean().optional(),
 });
 
+const updateSuiteShape = {
+  agentId: z.string().min(1).describe("ID of the voice agent (from list_voice_agents)"),
+  scenarios: z.array(scenarioSchema).optional(),
+  maxCostPerRun: z.number().min(0).optional(),
+  autoRunOnKbUpdate: z.boolean().optional().describe("Run the suite automatically when the agent's knowledge base changes. Changes are grouped into one run that starts about 2 minutes after the last change, at most once an hour. Each run is charged in credits."),
+  autoRunOnInstructionSave: z.boolean().optional().describe("Run the suite automatically when the agent's instructions, personality or chat settings change. Same grouping, hourly limit and credit charge as autoRunOnKbUpdate."),
+  scheduledCron: z.string().optional().nullable().describe("Run the suite on a schedule: a 5-field cron expression in UTC, e.g. '0 9 * * 1-5' for 09:00 UTC on weekdays. At most once an hour. Send null or an empty string to turn the schedule off. Each run is charged in credits."),
+};
+
+// Compact-schema servers advertise scenario criteria as plain objects; updateSuiteShape still validates each call.
+const compactUpdateSuite: CompactToolVariant = {
+  inputSchema: {
+    ...updateSuiteShape,
+    scenarios: z
+      .array(scenarioSchema.extend({
+        criteria: z
+          .array(z.record(z.string(), z.unknown()))
+          .optional()
+          .describe(
+            "Defaults to an empty array. Each: { name, evaluationPrompt, criterionId?, weight? (1-10), isCritical?, " +
+              "type? (llm_judged | response_length | regex_match | tool_called), maxWords?, regexPattern?, mustMatch?, expectedToolName? }.",
+          ),
+      }))
+      .optional(),
+  },
+};
+
 export function register(server: McpServer, client?: AxiosInstance, options: RegisterOptions = {}): void {
   const api = client ?? speakClient;
 
@@ -53,14 +80,7 @@ export function register(server: McpServer, client?: AxiosInstance, options: Reg
   registerSpeakTool(server,
     "update_voice_test_suite",
     "Create or update a voice agent's test suite. Requires the OWNER or ADMIN role. Upserts. Send the full scenarios array you want to keep — it replaces the stored one, it is not merged.",
-    {
-      agentId: z.string().min(1).describe("ID of the voice agent (from list_voice_agents)"),
-      scenarios: z.array(scenarioSchema).optional(),
-      maxCostPerRun: z.number().min(0).optional(),
-      autoRunOnKbUpdate: z.boolean().optional().describe("Run the suite automatically when the agent's knowledge base changes. Changes are grouped into one run that starts about 2 minutes after the last change, at most once an hour. Each run is charged in credits."),
-      autoRunOnInstructionSave: z.boolean().optional().describe("Run the suite automatically when the agent's instructions, personality or chat settings change. Same grouping, hourly limit and credit charge as autoRunOnKbUpdate."),
-      scheduledCron: z.string().optional().nullable().describe("Run the suite on a schedule: a 5-field cron expression in UTC, e.g. '0 9 * * 1-5' for 09:00 UTC on weekdays. At most once an hour. Send null or an empty string to turn the schedule off. Each run is charged in credits."),
-    },
+    updateSuiteShape,
     { title: "Update Voice Test Suite", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     async ({ agentId, ...body }) => {
       try {
@@ -69,7 +89,9 @@ export function register(server: McpServer, client?: AxiosInstance, options: Reg
       } catch (err) {
         return { content: [{ type: "text", text: `Error: ${formatAxiosError(err)}` }], isError: true };
       }
-    }
+    },
+    undefined,
+    compactUpdateSuite
   );
 
   registerSpeakTool(server,
