@@ -280,6 +280,9 @@ var init_client = __esm({
 });
 
 // src/tools/_helpers.ts
+function setCompactSchemas(server) {
+  compactSchemaServers.add(server);
+}
 function refusalResult(refusal) {
   noteToolFailure(refusal, refusal);
   return {
@@ -314,14 +317,19 @@ function err(error) {
     isError: true
   };
 }
-function registerSpeakTool(server, name, description, inputSchema, annotations, handler, toolMeta) {
+function registerSpeakTool(server, name, description, inputSchema, annotations, handler, toolMeta, compact) {
+  const fullInput = import_zod.z.object(inputSchema);
+  const isCompact = compactSchemaServers.has(server);
+  const compactInput = isCompact && compact?.inputSchema ? import_zod.z.object(compact.inputSchema) : void 0;
   return server.registerTool(
     name,
     {
       title: annotations.title,
-      description,
-      inputSchema: import_zod.z.object(inputSchema),
-      outputSchema: import_zod.z.object(passthroughOutputSchema),
+      description: isCompact && compact?.description ? compact.description : description,
+      // Typed as the full schema: on compact servers the handler below re-parses with it before running.
+      inputSchema: compactInput ?? fullInput,
+      // The passthrough output schema says nothing a client can use; compact servers leave it out.
+      ...isCompact ? {} : { outputSchema: import_zod.z.object(passthroughOutputSchema) },
       annotations,
       ...toolMeta ? { _meta: toolMeta } : {}
     },
@@ -329,6 +337,17 @@ function registerSpeakTool(server, name, description, inputSchema, annotations, 
       const startedAt = performance.now();
       let result;
       try {
+        if (compactInput) {
+          const parsed = fullInput.safeParse(args2);
+          if (!parsed.success) {
+            result = {
+              content: [{ type: "text", text: `Error: invalid input. ${import_zod.z.prettifyError(parsed.error)}` }],
+              isError: true
+            };
+            return result;
+          }
+          args2 = parsed.data;
+        }
         result = normalizeToolResult(await handler(args2, ctx), context);
         return result;
       } finally {
@@ -378,13 +397,14 @@ function reportToolCall(server, tool, startedAt, result, context) {
     return;
   }
 }
-var import_zod, toolCallListeners, passthroughOutputSchema, fieldIdSchema, SHARED_DASHBOARD_CACHE_NOTE;
+var import_zod, toolCallListeners, compactSchemaServers, passthroughOutputSchema, fieldIdSchema, SHARED_DASHBOARD_CACHE_NOTE;
 var init_helpers = __esm({
   "src/tools/_helpers.ts"() {
     "use strict";
     import_zod = require("zod");
     init_client();
     toolCallListeners = /* @__PURE__ */ new WeakMap();
+    compactSchemaServers = /* @__PURE__ */ new WeakSet();
     passthroughOutputSchema = {
       data: import_zod.z.unknown().describe("Response payload from the Speak AI API")
     };
@@ -12587,7 +12607,11 @@ function register18(server, client) {
           "To start from a working layout, duplicate_dashboard a good one, then update_dashboard to tweak it.",
           "share_dashboard returns a public token; chain it after the dashboard is built."
         ],
-        examples: DASHBOARD_EXAMPLES
+        examples: DASHBOARD_EXAMPLES,
+        settingsGuide: {
+          rules: SETTINGS_RULES,
+          schema: import_zod20.z.toJSONSchema(dashboardSettingsSchema, { unrepresentable: "any" })
+        }
       };
       return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
     }
@@ -12595,12 +12619,8 @@ function register18(server, client) {
   registerSpeakTool(
     server,
     "create_dashboard",
-    `Create an analytics dashboard. Only \`title\` is required \u2014 source defaults to the whole workspace and dateRange to last30days. Add widgets by listing their types (the MCP assigns ids and lays them out automatically), scope with source ({type:"folders",folderIds} | {type:"team"} | {type:"workspace"}) and dateRange ({preset}), and optionally group widgets into sections. Design guidance: lead with a narrative widget as the first widget; group sections by the QUESTION they answer, not by widget type; don't pad \u2014 every widget earns its place (aim for 4-16 widgets on a full build); if something can't be expressed by the widget catalog, put it in a narrative widget's focus instead of faking it. Call list_dashboard_widgets first for the widget catalog, config vocabulary, design rules, and full examples. Creating a dashboard does not share it publicly; only share_dashboard creates a public link. If settings.feedback.sheetWebhookUrl is set, each Feedback submission made on the shared dashboard is posted to that external Google Apps Script URL. ` + SHARED_DASHBOARD_CACHE_NOTE + " Viewer settings (the settings input): " + SETTINGS_RULES,
-    {
-      title: import_zod20.z.string().min(1).max(60).describe("Dashboard name, max 60 chars (the only required field)"),
-      ...specFields,
-      ...metadataFields
-    },
+    CREATE_DASHBOARD_DESCRIPTION + " Viewer settings (the settings input): " + SETTINGS_RULES,
+    createDashboardShape,
     {
       title: "Create Dashboard",
       readOnlyHint: false,
@@ -12631,21 +12651,15 @@ function register18(server, client) {
           isError: true
         };
       }
-    }
+    },
+    void 0,
+    compactCreateDashboard
   );
   registerSpeakTool(
     server,
     "update_dashboard",
-    "Update a dashboard. Two modes. (1) Metadata-only: pass just icon/assignTo/filters/isDefault/settings, with no spec fields and no revision, except that saving settings.profiles also needs the `revision` from get_dashboard (a stale one returns a 409). (2) Spec update: pass the FULL spec \u2014 title, source, dateRange, sections, widgets \u2014 plus `revision`. Widgets and sections are REPLACED, not merged, so call get_dashboard first and resend everything you want to keep. `revision` is the optimistic-concurrency token from get_dashboard/list_dashboards: the server accepts the write only if it still matches, then increments it. A 409 conflict means another writer saved first \u2014 re-fetch with get_dashboard, rebuild your changes on the fresh spec, and retry with the new revision. If settings.feedback.sheetWebhookUrl is set, each Feedback submission made on the shared dashboard is posted to that external Google Apps Script URL. " + SHARED_DASHBOARD_CACHE_NOTE + " Viewer settings (the settings input): " + SETTINGS_RULES,
-    {
-      dashboardId: import_zod20.z.string().min(1).describe("Dashboard business id"),
-      title: import_zod20.z.string().min(1).max(60).optional().describe("Dashboard name \u2014 required (with revision) when updating the spec"),
-      revision: import_zod20.z.number().int().nonnegative().optional().describe(
-        "The revision loaded from get_dashboard. Required for spec updates and for saving settings.profiles; mismatch returns a 409 conflict."
-      ),
-      ...specFields,
-      ...metadataFields
-    },
+    UPDATE_DASHBOARD_DESCRIPTION + " Viewer settings (the settings input): " + SETTINGS_RULES,
+    updateDashboardShape,
     {
       title: "Update Dashboard",
       readOnlyHint: false,
@@ -12696,7 +12710,9 @@ function register18(server, client) {
           isError: true
         };
       }
-    }
+    },
+    void 0,
+    compactUpdateDashboard
   );
   registerSpeakTool(
     server,
@@ -12809,7 +12825,7 @@ function register18(server, client) {
     }
   );
 }
-var import_zod20, MAX_DASHBOARD_SOURCE_FOLDERS, FILTER_LIST_DESCRIPTION, widgetInputSchema, sectionInputSchema, sourceInputSchema, dateRangeInputSchema, settingsFieldIds, SETTINGS_RULES, dashboardSettingsSchema, metadataFields, specFields, SPEAKERS_FILTER_SCHEMA;
+var import_zod20, MAX_DASHBOARD_SOURCE_FOLDERS, FILTER_LIST_DESCRIPTION, widgetInputSchema, sectionInputSchema, sourceInputSchema, dateRangeInputSchema, settingsFieldIds, SETTINGS_RULES, dashboardSettingsSchema, metadataFields, specFields, COMPACT_SETTINGS_NOTE, compactDashboardFields, CREATE_DASHBOARD_DESCRIPTION, UPDATE_DASHBOARD_DESCRIPTION, createDashboardShape, updateDashboardShape, compactCreateDashboard, compactUpdateDashboard, SPEAKERS_FILTER_SCHEMA;
 var init_dashboards = __esm({
   "src/tools/dashboards.ts"() {
     "use strict";
@@ -12984,6 +13000,39 @@ var init_dashboards = __esm({
       widgets: import_zod20.z.array(widgetInputSchema).max(24).optional().describe(
         "Widgets to place on the dashboard, in order (max 24). The MCP assigns ids and computes a tidy two-per-row grid layout matching the Speak UI unless you pass explicit id/layout."
       )
+    };
+    COMPACT_SETTINGS_NOTE = " Viewer settings (the settings input): call list_dashboard_widgets first and follow its settingsGuide (rules and the full schema). Do not pass settings unless the user explicitly asks to change viewer settings.";
+    compactDashboardFields = {
+      sections: import_zod20.z.array(import_zod20.z.record(import_zod20.z.string(), import_zod20.z.unknown())).max(12).optional().describe("Optional named widget groups (tabs): [{ id, title (max 24), icon, widgetIds }]. Widgets in no section form the Overview group."),
+      widgets: import_zod20.z.array(import_zod20.z.record(import_zod20.z.string(), import_zod20.z.unknown())).max(24).optional().describe(
+        "Widgets in order (max 24): [{ type, id?, title?, config?, binding?, layout?: {x,y,w,h} }]. Call list_dashboard_widgets for types, config vocabulary and examples."
+      ),
+      filters: import_zod20.z.record(import_zod20.z.string(), import_zod20.z.unknown()).optional().describe(FILTER_LIST_DESCRIPTION),
+      settings: import_zod20.z.record(import_zod20.z.string(), import_zod20.z.unknown()).optional().describe("Viewer settings for the dashboard's share link. Follow settingsGuide from list_dashboard_widgets.")
+    };
+    CREATE_DASHBOARD_DESCRIPTION = `Create an analytics dashboard. Only \`title\` is required \u2014 source defaults to the whole workspace and dateRange to last30days. Add widgets by listing their types (the MCP assigns ids and lays them out automatically), scope with source ({type:"folders",folderIds} | {type:"team"} | {type:"workspace"}) and dateRange ({preset}), and optionally group widgets into sections. Design guidance: lead with a narrative widget as the first widget; group sections by the QUESTION they answer, not by widget type; don't pad \u2014 every widget earns its place (aim for 4-16 widgets on a full build); if something can't be expressed by the widget catalog, put it in a narrative widget's focus instead of faking it. Call list_dashboard_widgets first for the widget catalog, config vocabulary, design rules, and full examples. Creating a dashboard does not share it publicly; only share_dashboard creates a public link. If settings.feedback.sheetWebhookUrl is set, each Feedback submission made on the shared dashboard is posted to that external Google Apps Script URL. ` + SHARED_DASHBOARD_CACHE_NOTE;
+    UPDATE_DASHBOARD_DESCRIPTION = "Update a dashboard. Two modes. (1) Metadata-only: pass just icon/assignTo/filters/isDefault/settings, with no spec fields and no revision, except that saving settings.profiles also needs the `revision` from get_dashboard (a stale one returns a 409). (2) Spec update: pass the FULL spec \u2014 title, source, dateRange, sections, widgets \u2014 plus `revision`. Widgets and sections are REPLACED, not merged, so call get_dashboard first and resend everything you want to keep. `revision` is the optimistic-concurrency token from get_dashboard/list_dashboards: the server accepts the write only if it still matches, then increments it. A 409 conflict means another writer saved first \u2014 re-fetch with get_dashboard, rebuild your changes on the fresh spec, and retry with the new revision. If settings.feedback.sheetWebhookUrl is set, each Feedback submission made on the shared dashboard is posted to that external Google Apps Script URL. " + SHARED_DASHBOARD_CACHE_NOTE;
+    createDashboardShape = {
+      title: import_zod20.z.string().min(1).max(60).describe("Dashboard name, max 60 chars (the only required field)"),
+      ...specFields,
+      ...metadataFields
+    };
+    updateDashboardShape = {
+      dashboardId: import_zod20.z.string().min(1).describe("Dashboard business id"),
+      title: import_zod20.z.string().min(1).max(60).optional().describe("Dashboard name \u2014 required (with revision) when updating the spec"),
+      revision: import_zod20.z.number().int().nonnegative().optional().describe(
+        "The revision loaded from get_dashboard. Required for spec updates and for saving settings.profiles; mismatch returns a 409 conflict."
+      ),
+      ...specFields,
+      ...metadataFields
+    };
+    compactCreateDashboard = {
+      inputSchema: { ...createDashboardShape, ...compactDashboardFields },
+      description: CREATE_DASHBOARD_DESCRIPTION + COMPACT_SETTINGS_NOTE
+    };
+    compactUpdateDashboard = {
+      inputSchema: { ...updateDashboardShape, ...compactDashboardFields },
+      description: UPDATE_DASHBOARD_DESCRIPTION + COMPACT_SETTINGS_NOTE
     };
     SPEAKERS_FILTER_SCHEMA = {
       folderScope: import_zod20.z.array(import_zod20.z.string().max(100)).max(100).optional().describe("Folder ids to scope to"),
@@ -13463,14 +13512,7 @@ function register20(server, client, options = {}) {
     server,
     "update_voice_test_suite",
     "Create or update a voice agent's test suite. Requires the OWNER or ADMIN role. Upserts. Send the full scenarios array you want to keep \u2014 it replaces the stored one, it is not merged.",
-    {
-      agentId: import_zod22.z.string().min(1).describe("ID of the voice agent (from list_voice_agents)"),
-      scenarios: import_zod22.z.array(scenarioSchema).optional(),
-      maxCostPerRun: import_zod22.z.number().min(0).optional(),
-      autoRunOnKbUpdate: import_zod22.z.boolean().optional().describe("Run the suite automatically when the agent's knowledge base changes. Changes are grouped into one run that starts about 2 minutes after the last change, at most once an hour. Each run is charged in credits."),
-      autoRunOnInstructionSave: import_zod22.z.boolean().optional().describe("Run the suite automatically when the agent's instructions, personality or chat settings change. Same grouping, hourly limit and credit charge as autoRunOnKbUpdate."),
-      scheduledCron: import_zod22.z.string().optional().nullable().describe("Run the suite on a schedule: a 5-field cron expression in UTC, e.g. '0 9 * * 1-5' for 09:00 UTC on weekdays. At most once an hour. Send null or an empty string to turn the schedule off. Each run is charged in credits.")
-    },
+    updateSuiteShape,
     { title: "Update Voice Test Suite", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     async ({ agentId, ...body }) => {
       try {
@@ -13479,7 +13521,9 @@ function register20(server, client, options = {}) {
       } catch (err2) {
         return { content: [{ type: "text", text: `Error: ${formatAxiosError(err2)}` }], isError: true };
       }
-    }
+    },
+    void 0,
+    compactUpdateSuite
   );
   registerSpeakTool(
     server,
@@ -13670,7 +13714,7 @@ function register20(server, client, options = {}) {
     }
   );
 }
-var import_zod22, criterionSchema, scenarioSchema;
+var import_zod22, criterionSchema, scenarioSchema, updateSuiteShape, compactUpdateSuite;
 var init_voice_testing = __esm({
   "src/tools/voice-testing.ts"() {
     "use strict";
@@ -13698,6 +13742,24 @@ var init_voice_testing = __esm({
       category: import_zod22.z.enum(["greeting", "kb_retrieval", "off_topic", "edge_case", "custom"]).optional(),
       isEnabled: import_zod22.z.boolean().optional()
     });
+    updateSuiteShape = {
+      agentId: import_zod22.z.string().min(1).describe("ID of the voice agent (from list_voice_agents)"),
+      scenarios: import_zod22.z.array(scenarioSchema).optional(),
+      maxCostPerRun: import_zod22.z.number().min(0).optional(),
+      autoRunOnKbUpdate: import_zod22.z.boolean().optional().describe("Run the suite automatically when the agent's knowledge base changes. Changes are grouped into one run that starts about 2 minutes after the last change, at most once an hour. Each run is charged in credits."),
+      autoRunOnInstructionSave: import_zod22.z.boolean().optional().describe("Run the suite automatically when the agent's instructions, personality or chat settings change. Same grouping, hourly limit and credit charge as autoRunOnKbUpdate."),
+      scheduledCron: import_zod22.z.string().optional().nullable().describe("Run the suite on a schedule: a 5-field cron expression in UTC, e.g. '0 9 * * 1-5' for 09:00 UTC on weekdays. At most once an hour. Send null or an empty string to turn the schedule off. Each run is charged in credits.")
+    };
+    compactUpdateSuite = {
+      inputSchema: {
+        ...updateSuiteShape,
+        scenarios: import_zod22.z.array(scenarioSchema.extend({
+          criteria: import_zod22.z.array(import_zod22.z.record(import_zod22.z.string(), import_zod22.z.unknown())).optional().describe(
+            "Defaults to an empty array. Each: { name, evaluationPrompt, criterionId?, weight? (1-10), isCritical?, type? (llm_judged | response_length | regex_match | tool_called), maxWords?, regexPattern?, mustMatch?, expectedToolName? }."
+          )
+        })).optional()
+      }
+    };
   }
 });
 
@@ -14718,6 +14780,7 @@ __export(tools_exports, {
 function registerAllTools(server, client, options = {}) {
   if (client) instrumentSpeakClient(client);
   if (options.onToolCall) setToolCallListener(server, options.onToolCall);
+  if (options.compactSchemas) setCompactSchemas(server);
   for (const mod of modules) {
     mod.register(server, client, options);
   }

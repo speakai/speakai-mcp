@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.4.4 (2026-12-16)
+
+- fix(hosted): compact tool schemas to fit directory size limits (#204)
+
 ## v2.4.3 (2026-12-09)
 
 - Maintenance release
