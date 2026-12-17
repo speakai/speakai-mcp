@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.5.1 (2026-12-17)
+
+- fix(tools): schedule_meeting_event says the assistant is an AI and announces itself (#207)
+
 ## v2.5.0 (2026-12-17)
 
 - feat(hosted): voiceAgents option to leave out voice agent tools (#206)

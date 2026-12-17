@@ -8271,7 +8271,7 @@ function register8(server, client) {
   registerSpeakTool(
     server,
     "schedule_meeting_event",
-    "Schedule the Speak AI meeting assistant to join and record an online meeting (Zoom, Google Meet, Microsoft Teams, or Webex). The assistant joins as a participant other attendees can see, at meetingDate or right away when meetingDate is omitted. When it joins, it posts a message in the meeting chat telling everyone that Speak AI's Meeting Assistant is there to record (or the company's own consent message). It does not speak on the call.",
+    "Schedule the Speak AI meeting assistant to join and record an online meeting (Zoom, Google Meet, Microsoft Teams, or Webex). The assistant joins as a participant other attendees can see, at meetingDate or right away when meetingDate is omitted. The assistant is an AI. When it joins, it posts a message in the meeting chat telling everyone that Speak AI's AI meeting assistant is recording and transcribing for the user (or the company's own consent message). It does not speak on the call.",
     {
       title: import_zod9.z.string().min(1).describe("Display title for the event"),
       meetingURL: import_zod9.z.string().min(1).describe("URL of the meeting to join"),
