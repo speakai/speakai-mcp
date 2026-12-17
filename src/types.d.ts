@@ -18,6 +18,8 @@ export interface RegisterOptions {
   cards?: boolean;
   /** Advertise the deepest input schemas as shallow objects and leave out the generic output schema, to keep the tool list within directory size and nesting limits. Every call is still validated against the full schema. The hosted server sets it. */
   compactSchemas?: boolean;
+  /** Register the voice agent tools (agents, testing, questions, intelligence). Defaults to true; the hosted server passes false. */
+  voiceAgents?: boolean;
   /** Receives one usage event per tool call. Events never carry tool arguments, results or user text. Off when not set. */
   onToolCall?: (event: ToolCallEvent) => void;
 }
