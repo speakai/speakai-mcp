@@ -48,6 +48,7 @@ export interface RegisterOptions {
   onToolCall?: (event: ToolCallEvent) => void;
   cards?: boolean;
   compactSchemas?: boolean;
+  voiceAgents?: boolean;
 }
 
 /**
@@ -93,6 +94,8 @@ const modules: ToolModule[] = [
   feedback,
 ];
 
+const VOICE_AGENT_MODULES = new Set<ToolModule>([voice, voiceTesting, voiceQuestions, voiceIntelligence]);
+
 /**
  * Register all MCP tools on a server instance.
  * @param server - McpServer instance
@@ -113,6 +116,8 @@ const modules: ToolModule[] = [
  *                  Set compactSchemas to keep the tool list small for directory listings: the deepest input
  *                  schemas are advertised as shallow objects (the full schema still validates each call)
  *                  and the generic output schema is left out. The hosted server sets it.
+ *                  Set voiceAgents to false to leave out every voice agent tool (agents, testing, questions,
+ *                  intelligence); the hosted server leaves them off.
  */
 export function registerAllTools(
   server: McpServer,
@@ -123,6 +128,7 @@ export function registerAllTools(
   if (options.onToolCall) setToolCallListener(server, options.onToolCall);
   if (options.compactSchemas) setCompactSchemas(server);
   for (const mod of modules) {
+    if (options.voiceAgents === false && VOICE_AGENT_MODULES.has(mod)) continue;
     mod.register(server, client, options);
   }
   if (options.cards) registerMediaListCard(server);

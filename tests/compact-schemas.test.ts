@@ -92,4 +92,14 @@ describe("compactSchemas (hosted server)", () => {
       expect.arrayContaining(["fields", "feedback", "fieldEdits", "labels", "comments", "profiles"]),
     );
   });
+
+  it("leaves out every voice agent tool when voiceAgents is false", async () => {
+    const all = (await (await connect({ aiChatAnswerOnly: true })).client.listTools()).tools.map((t) => t.name);
+    const hosted = (await (await connect({ aiChatAnswerOnly: true, compactSchemas: true, voiceAgents: false })).client.listTools()).tools.map((t) => t.name);
+
+    const voiceNames = all.filter((name) => /voice|agent_analytics/.test(name));
+    expect(voiceNames.length).toBeGreaterThan(40);
+    expect(hosted.filter((name) => /voice|agent_analytics/.test(name))).toEqual([]);
+    expect(hosted).toEqual(all.filter((name) => !voiceNames.includes(name)));
+  });
 });
