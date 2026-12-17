@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.5.0 (2026-12-17)
+
+- feat(hosted): voiceAgents option to leave out voice agent tools (#206)
+
 ## v2.4.5 (2026-12-16)
 
 - fix(tools): state the meeting assistant's chat notice and that voice agents never place calls (#205)

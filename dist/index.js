@@ -14782,11 +14782,12 @@ function registerAllTools(server, client, options = {}) {
   if (options.onToolCall) setToolCallListener(server, options.onToolCall);
   if (options.compactSchemas) setCompactSchemas(server);
   for (const mod of modules) {
+    if (options.voiceAgents === false && VOICE_AGENT_MODULES.has(mod)) continue;
     mod.register(server, client, options);
   }
   if (options.cards) registerMediaListCard(server);
 }
-var LOCAL_TOOL_OPTIONS, modules;
+var LOCAL_TOOL_OPTIONS, modules, VOICE_AGENT_MODULES;
 var init_tools = __esm({
   "src/tools/index.ts"() {
     "use strict";
@@ -14850,6 +14851,7 @@ var init_tools = __esm({
       billing_exports,
       feedback_exports
     ];
+    VOICE_AGENT_MODULES = /* @__PURE__ */ new Set([voice_exports, voice_testing_exports, voice_questions_exports, voice_intelligence_exports]);
   }
 });
 
