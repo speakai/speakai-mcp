@@ -4,6 +4,8 @@
 
 <h1 align="center">Connect Speak AI to Claude, ChatGPT and other AI assistants in 60 seconds</h1>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-speakai-speakai-mcp-3a0f70cb/badge.svg)](https://www.tensorblock.co/mcp/servers/github-speakai-speakai-mcp-3a0f70cb)
+
 <p align="center">
   <strong>For researchers, revenue teams, meeting-heavy teams, and media workflows.</strong><br/>
   No Terminal. No npm. No JSON config files.<br/>
